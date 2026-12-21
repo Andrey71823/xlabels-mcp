@@ -1,0 +1,39 @@
+{
+  "name": "xlabels-mcp",
+  "version": "0.1.0",
+  "description": "Local Code 128 PDF and ZPL generation, thermal label cropping and PDF verification over MCP or a JSON CLI.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Andrey71823/xlabels-mcp.git"
+  },
+  "homepage": "https://xlabels.app/amazon-fnsku-pdf-to-thermal/#sample-sparse",
+  "bin": {
+    "xlabels-mcp": "bin/mcp.mjs",
+    "xlabels-cli": "bin/cli.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md",
+    "LICENSE",
+    "example.json"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs",
+    "test:500": "node proof.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@napi-rs/canvas": "1.2.1",
+    "bwip-js": "4.11.4",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "zxing-wasm": "3.1.8",
+    "zod": "^4.0.0"
+  }
+}

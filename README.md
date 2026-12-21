@@ -1,0 +1,69 @@
+# XLabels MCP and CLI
+
+A local way to go from a list of SKUs to printable Code 128 labels, then check the finished PDF against the order. One Node.js package provides both a JSON command line and an MCP server over stdio.
+
+[Try the browser example](https://xlabels.app/amazon-fnsku-pdf-to-thermal/#sample-sparse) with a 30-up sheet containing labels in slots 1, 4 and 9. It works without installing this package.
+
+## Run a job
+
+Use Node.js 22.18 or newer and a dedicated local folder. Install from the tagged source.
+
+```sh
+git clone --branch v0.1.0 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
+cd xlabels-mcp
+npm ci --ignore-scripts
+mkdir jobs
+node bin/cli.mjs generate_labels_pdf --dir jobs < example.json
+```
+
+In PowerShell replace the last line with `Get-Content -Raw example.json | node bin/cli.mjs generate_labels_pdf --dir jobs`. The command prints a JSON object containing the generated file name. Open it in jobs. You should see five pages from SN-0098 through SN-0102. Use its name as the file field in the next command.
+
+```sh
+echo '{"file":"YOUR-FILE.pdf","expected":{"first":"SN-0098","count":5}}' | node bin/cli.mjs verify_label_pdf --dir jobs
+```
+
+CLI exit status is 0 for success, 2 when the report needs review, and 1 for an error. The installed executables are `xlabels-cli` and `xlabels-mcp`.
+
+## Connect an MCP client
+
+Use a client that can launch a local stdio process. Replace both paths below with absolute paths. Use forward slashes on Windows. No remote endpoint is provided.
+
+```json
+{
+  "mcpServers": {
+    "xlabels": {
+      "command": "node",
+      "args": ["/path/to/xlabels-mcp/bin/mcp.mjs", "--dir", "/path/to/jobs"]
+    }
+  }
+}
+```
+
+Try asking your client to create two copies of 0042 and one of 0024 as Code 128, then verify the PDF against those quantities. Keep codes as strings. One job runs at a time.
+
+## Four tools
+
+Use the same JSON inputs with the CLI and MCP.
+
+| Tool | Example input |
+| --- | --- |
+| generate_labels_pdf | `{"labels":[{"code":"0042","qty":2},{"code":"0024"}],"widthMm":58,"heightMm":40}` |
+| generate_thermal_zpl | `{"labels":{"first":"BIN-0001","count":20},"dpi":300}` |
+| crop_label_pdf | `{"file":"sheet.pdf","mode":"5160","skipBlank":true,"limit":3}` |
+| verify_label_pdf | `{"file":"labels.pdf","expected":[{"code":"0042","qty":2},{"code":"0024"}]}` |
+
+- Generate one label per page or ZPL II format. Defaults are 58 × 40 mm and 203 dpi. Use 203 or 300 dpi. Codes start with an ASCII letter or digit and may include spaces and `_./+-`. Maximum length is 48 characters, subject to print width. ZPL output stays in a file. Test your printer before a batch.
+- Crop modes are `auto`, `full`, `top`, `bottom`, `5160` (US Letter 30-up), `a4-40`, `a4-24` and `a4-21`. Targets are `source`, `4x6`, `100x150`, `2.25x1.25` and `58x40`. Grid slots count from 1, left to right, across all sheets. `startCell` sets the first eligible slot. `limit` counts selected labels. Inspect the returned `selected` list and preview the output, especially for faint scans or unusual layouts. Set `skipBlank` to false for manual selection. Crops use 300 dpi raster pixels and omit annotations. Review anything sensitive before sharing.
+- Verify expects one readable code per page. Without `expected`, a readable duplicate can pass. With an order, counts are compared independently of page order. The first copies consume expected quantities. Extra occurrences are flagged in `unexpectedPages`. This identifies a discrepancy, not which physical item was packed. A successful digital scan cannot certify a printed label.
+
+## Limits and privacy
+
+Use only trusted documents in a private working folder. The tools use local dependencies and create new randomly named files. They accept simple PDF basenames up to 32 MiB and batches up to 500 pages or labels. Page dimensions, raster size and intermediate output size are bounded. Blank detection is a heuristic. Keep your originals.
+
+The server exposes no network listener. A connected client can request processing of PDFs in the job directory and may send tool arguments and results to its provider. Reports omit scanned values. Use the CLI for sensitive data and remove job files when finished. Never give a client access to a general downloads folder or a directory with secrets.
+
+## Reproduce the check
+
+`npm test` covers quantities, sparse sheets, upper and lower crops, input restrictions and the CLI. `npm run test:500` starts an actual stdio client, creates and reads 500 synthetic labels, then repeats with a blank on page 18 and a duplicate on page 204. Two expected values should be missing.
+
+MIT license. See [LICENSE](LICENSE).
