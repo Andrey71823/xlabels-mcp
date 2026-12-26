@@ -2,6 +2,24 @@
 
 A local way to go from a list of SKUs to printable Code 128 labels, then check the finished PDF against the order. One Node.js package provides both a JSON command line and an MCP server over stdio.
 
+## Would you catch two labels in the wrong order?
+
+I made a 500-page test PDF and swapped pages 18 and 204. Every barcode scanned. All 500 were accounted for. If a packer takes one label per box in sequence, two boxes get the wrong sticker.
+
+![The two pages from the test PDF. Page 18 has WH-0204 and page 204 has WH-0018.](order-check.png)
+
+In v0.2.0, set `ordered` to `true` when the PDF must follow a packing list. Run `npm run test:500` after installation to reproduce the swap locally with synthetic labels.
+
+```json
+{
+  "file": "labels.pdf",
+  "expected": { "first": "WH-0001", "count": 500 },
+  "ordered": true
+}
+```
+
+The `verify_label_pdf` report lists `wrongOrderPages: [18, 204]` and returns `ok: false`. Page numbers start at 1. The report omits the scanned values. Open the flagged pages and check the boxes before printing. A missing page can shift many subsequent labels.
+
 [Try the browser example](https://xlabels.app/amazon-fnsku-pdf-to-thermal/#sample-sparse) with a 30-up sheet containing labels in slots 1, 4 and 9. It works without installing this package.
 
 ## Run a job
@@ -9,7 +27,7 @@ A local way to go from a list of SKUs to printable Code 128 labels, then check t
 Use Node.js 22.18 or newer and a dedicated local folder. Install from the tagged source.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
+git clone --branch v0.2.0 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
 cd xlabels-mcp
 npm ci --ignore-scripts
 mkdir jobs
@@ -54,7 +72,8 @@ Use the same JSON inputs with the CLI and MCP.
 
 - Generate one label per page or ZPL II format. Defaults are 58 × 40 mm and 203 dpi. Use 203 or 300 dpi. Codes start with an ASCII letter or digit and may include spaces and `_./+-`. Maximum length is 48 characters, subject to print width. ZPL output stays in a file. Test your printer before a batch.
 - Crop modes are `auto`, `full`, `top`, `bottom`, `5160` (US Letter 30-up), `a4-40`, `a4-24` and `a4-21`. Targets are `source`, `4x6`, `100x150`, `2.25x1.25` and `58x40`. Grid slots count from 1, left to right, across all sheets. `startCell` sets the first eligible slot. `limit` counts selected labels. Inspect the returned `selected` list and preview the output, especially for faint scans or unusual layouts. Set `skipBlank` to false for manual selection. Crops use 300 dpi raster pixels and omit annotations. Review anything sensitive before sharing.
-- Verify expects one readable code per page. Without `expected`, a readable duplicate can pass. With an order, counts are compared independently of page order. The first copies consume expected quantities. Extra occurrences are flagged in `unexpectedPages`. This identifies a discrepancy, not which physical item was packed. A successful digital scan cannot certify a printed label.
+- Verify expects one readable code per page. Without `expected`, a readable duplicate can pass. By default, the first copies consume expected quantities in any order. Extra occurrences appear in `unexpectedPages`. A successful digital scan cannot certify a printed label.
+- With `ordered: true`, supply `expected` in print order. Quantities expand in place, so two copies of 0042 followed by one of 0024 means pages 1 and 2 should both contain 0042. The new `wrongOrderPages` field identifies readable mismatches within the expected sequence. Unreadable pages, multiple codes and extra pages have their own fields. A page can be both unexpected and out of position. Leave the option off if the printer intentionally sorts the job differently.
 
 ## Limits and privacy
 

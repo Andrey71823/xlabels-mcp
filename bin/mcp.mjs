@@ -13,7 +13,7 @@ try {
   console.error("Usage: xlabels-mcp --dir EXISTING_DEDICATED_LOCAL_FOLDER");
   process.exit(flag === "--help" ? 0 : 1);
 }
-const server = new McpServer({ name: "xlabels-mcp", version: "0.1.0" });
+const server = new McpServer({ name: "xlabels-mcp", version: "0.2.0" });
 let busy = false;
 const reply = (text, isError = false) => ({
   content: [{ type: "text", text }],

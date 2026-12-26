@@ -26,6 +26,8 @@ try {
       timeout: 300000,
     });
     assert(!r.isError, r.content[0].text);
+    if (name === "verify_label_pdf")
+      assert(!JSON.stringify(r).includes("WH-"), "Report exposed a label value");
     return JSON.parse(r.content[0].text);
   }
   const labels = { first: "WH-0001", count: 500 };
@@ -42,9 +44,8 @@ try {
     result.missingCount,
     "missing",
   );
-  const doc = await PDFDocument.load(
-    readFileSync(join(folder, generated.file)),
-  );
+  const original = readFileSync(join(folder, generated.file));
+  const doc = await PDFDocument.load(original);
   doc.removePage(17);
   doc.insertPage(17, [doc.getPage(0).getWidth(), doc.getPage(0).getHeight()]);
   doc.removePage(203);
@@ -61,6 +62,30 @@ try {
   assert.equal(changed.missingCount, 2);
   console.log(
     "Second run | blank page 18 | duplicate on page 204 | 2 missing | detected",
+  );
+  // Start again from the untouched PDF. Exchange two existing pages only.
+  const swapped = await PDFDocument.load(original);
+  const page18 = swapped.getPage(17);
+  const page204 = swapped.getPage(203);
+  swapped.removePage(203);
+  swapped.removePage(17);
+  swapped.insertPage(17, page204);
+  swapped.insertPage(203, page18);
+  writeFileSync(join(folder, "swapped.pdf"), await swapped.save());
+  const job = { file: "swapped.pdf", expected: labels };
+  const counts = await call("verify_label_pdf", job);
+  const ordered = await call("verify_label_pdf", { ...job, ordered: true });
+  for (const report of [counts, ordered]) {
+    assert.equal(report.pages, 500);
+    assert.equal(report.readable, 500);
+    assert.equal(report.missingCount, 0);
+    assert.deepEqual(report.unexpectedPages, []);
+  }
+  assert.equal(counts.ok, true);
+  assert.equal(ordered.ok, false);
+  assert.deepEqual(ordered.wrongOrderPages, [18, 204]);
+  console.log(
+    "Same PDF | 500 readable | 0 missing | 0 extra | counts pass | order check flags pages 18 and 204",
   );
   const subset = await call("crop_label_pdf", {
     file: generated.file,

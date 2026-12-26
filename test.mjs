@@ -19,6 +19,8 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 const call = (name, args) => run(root, name, args);
 const load = (file) => readFileSync(join(root, file));
 const check = (file, expected) => call("verify_label_pdf", { file, expected });
+const ordered = (file, expected) =>
+  call("verify_label_pdf", { file, expected, ordered: true });
 const labels = [{ code: "0042", qty: 2 }, { code: "0024" }];
 
 test("exact codes, duplicates, order independence and no scanned payload in a result", async () => {
@@ -41,6 +43,64 @@ test("exact codes, duplicates, order independence and no scanned payload in a re
       .match(/\^FD0042\^FS/g).length,
     2,
   );
+});
+
+test("a swap with the right quantities fails only when order matters", async () => {
+  const { file } = await call("generate_labels_pdf", { labels });
+  const swapped = [{ code: "0042" }, { code: "0024" }, { code: "0042" }];
+  const ordinary = await check(file, swapped);
+  assert(ordinary.ok);
+  assert(!Object.hasOwn(ordinary, "wrongOrderPages"));
+  assert.deepEqual(
+    await call("verify_label_pdf", { file, expected: swapped, ordered: false }),
+    ordinary,
+  );
+  const exact = await ordered(file, labels);
+  assert(exact.ok);
+  assert.deepEqual(exact.wrongOrderPages, []);
+  const mismatch = await ordered(file, swapped);
+  assert.equal(mismatch.readable, 3);
+  assert.equal(mismatch.missingCount, 0);
+  assert.deepEqual(mismatch.unexpectedPages, []);
+  assert.deepEqual(mismatch.wrongOrderPages, [2, 3]);
+  assert.equal(mismatch.ok, false);
+  assert.doesNotMatch(JSON.stringify(mismatch), /0042|0024/);
+});
+
+test("ordered verification keeps physical page numbers and separates absent or extra pages", async () => {
+  const series = { first: "BIN-0099", count: 3 };
+  const { file } = await call("generate_labels_pdf", { labels: series });
+  assert((await ordered(file, series)).ok);
+  const short = await ordered(file, { ...series, count: 4 });
+  assert(!short.ok);
+  assert.equal(short.missingCount, 1);
+  assert.deepEqual(short.wrongOrderPages, []);
+  const long = await ordered(file, { ...series, count: 2 });
+  assert(!long.ok);
+  assert.deepEqual(long.unexpectedPages, [3]);
+  assert.deepEqual(long.wrongOrderPages, []);
+
+  const doc = await PDFDocument.load(load(file));
+  doc.removePage(1);
+  doc.insertPage(1, [160, 120]);
+  writeFileSync(join(root, "blank.pdf"), await doc.save());
+  const blank = await ordered("blank.pdf", series);
+  assert(!blank.ok);
+  assert.equal(blank.readable, 2);
+  assert.equal(blank.missingCount, 1);
+  assert.deepEqual(blank.unreadablePages, [2]);
+  assert.deepEqual(blank.wrongOrderPages, []);
+});
+
+test("ordered checks require an expected list and a boolean flag", async () => {
+  const { file } = await call("generate_labels_pdf", { labels });
+  const before = readdirSync(root);
+  await assert.rejects(call("verify_label_pdf", { file, ordered: true }));
+  await assert.rejects(ordered(file, []));
+  await assert.rejects(
+    call("verify_label_pdf", { file, expected: labels, ordered: "false" }),
+  );
+  assert.deepEqual(readdirSync(root), before);
 });
 
 test("letter sheet, cells 1,4,9, plus a blank second sheet", async () => {
@@ -85,6 +145,10 @@ test("upper and lower halves contain only the intended visible codes", async () 
   sheet.drawPage(top, { x: 60, y: 500, scale: 2 });
   sheet.drawPage(bottom, { x: 60, y: 70, scale: 2 });
   writeFileSync(join(root, "parts.pdf"), await pdf.save());
+  const ambiguous = await ordered("parts.pdf", [list[0]]);
+  assert(!ambiguous.ok);
+  assert.deepEqual(ambiguous.multiplePages, [1]);
+  assert.deepEqual(ambiguous.wrongOrderPages, []);
   for (const [index, mode] of ["top", "bottom"].entries()) {
     const part = await call("crop_label_pdf", {
       file: "parts.pdf",
@@ -142,5 +206,13 @@ test("CLI accepts JSON over stdin and rejects unknown commands", () => {
   });
   assert.equal(audit.status, 0);
   assert(JSON.parse(audit.stdout).ok);
+  const swap = cli("verify_label_pdf", {
+    file: JSON.parse(result.stdout).file,
+    expected: [...labels].reverse(),
+    ordered: true,
+  });
+  assert.equal(swap.status, 2);
+  assert.deepEqual(JSON.parse(swap.stdout).wrongOrderPages, [1, 3]);
+  assert.doesNotMatch(swap.stdout + swap.stderr, /0042|0024/);
   assert.equal(cli("unknown", {}).status, 1);
 });
