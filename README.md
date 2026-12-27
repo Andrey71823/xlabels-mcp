@@ -8,7 +8,7 @@ I made a 500-page test PDF and swapped pages 18 and 204. Every barcode scanned. 
 
 ![The two pages from the test PDF. Page 18 has WH-0204 and page 204 has WH-0018.](order-check.png)
 
-In v0.2.0, set `ordered` to `true` when the PDF must follow a packing list. Run `npm run test:500` after installation to reproduce the swap locally with synthetic labels.
+Set `ordered` to `true` when the PDF must follow a packing list. Run `npm run test:500` after installation to reproduce the swap locally with synthetic labels.
 
 ```json
 {
@@ -27,7 +27,7 @@ The `verify_label_pdf` report lists `wrongOrderPages: [18, 204]` and returns `ok
 Use Node.js 22.18 or newer and a dedicated local folder. Install from the tagged source.
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
+git clone --branch v0.2.1 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
 cd xlabels-mcp
 npm ci --ignore-scripts
 mkdir jobs
@@ -72,8 +72,22 @@ Use the same JSON inputs with the CLI and MCP.
 
 - Generate one label per page or ZPL II format. Defaults are 58 × 40 mm and 203 dpi. Use 203 or 300 dpi. Codes start with an ASCII letter or digit and may include spaces and `_./+-`. Maximum length is 48 characters, subject to print width. ZPL output stays in a file. Test your printer before a batch.
 - Crop modes are `auto`, `full`, `top`, `bottom`, `5160` (US Letter 30-up), `a4-40`, `a4-24` and `a4-21`. Targets are `source`, `4x6`, `100x150`, `2.25x1.25` and `58x40`. Grid slots count from 1, left to right, across all sheets. `startCell` sets the first eligible slot. `limit` counts selected labels. Inspect the returned `selected` list and preview the output, especially for faint scans or unusual layouts. Set `skipBlank` to false for manual selection. Crops use 300 dpi raster pixels and omit annotations. Review anything sensitive before sharing.
-- Verify expects one readable code per page. Without `expected`, a readable duplicate can pass. By default, the first copies consume expected quantities in any order. Extra occurrences appear in `unexpectedPages`. A successful digital scan cannot certify a printed label.
+- Verify checks one label per page. Without `expected`, a readable duplicate can pass. By default, the first copies consume expected quantities in any order. Extra occurrences appear in `unexpectedPages`. A successful digital scan cannot certify a printed label.
 - With `ordered: true`, supply `expected` in print order. Quantities expand in place, so two copies of 0042 followed by one of 0024 means pages 1 and 2 should both contain 0042. The new `wrongOrderPages` field identifies readable mismatches within the expected sequence. Unreadable pages, multiple codes and extra pages have their own fields. A page can be both unexpected and out of position. Leave the option off if the printer intentionally sorts the job differently.
+
+## Tracking and routing codes on one label
+
+Suppose a 4×6 label has tracking number `1Z999AA10123456784` and a smaller code `42010001`. Check the tracking number alone.
+
+```json
+{"file":"shipping.pdf","expected":[{"code":"1Z999AA10123456784"}]}
+```
+
+Version 0.2.1 counts this as one label and lists page 1 in `auxiliaryPages`. Automatic recognition requires a 4×6 inch or 100×150 mm page (within 1 mm), exactly two Code 128 symbols, one expected tracking number (`1Z`, six uppercase letters or digits, ten digits) and one `420` plus five digits outside the order. Check the destination and postage separately with the carrier.
+
+For other layouts, supply exact additional values you recognize. For example, `{"file":"shipping.pdf","expected":[{"code":"0042"}],"auxiliaryCodes":["SORT-07"]}` accepts `0042` beside `SORT-07`. This list replaces automatic recognition and applies to every page. Use `[]` to require a single symbol per page. Keep these values separate from the order. Use up to 500 printable ASCII strings of 1–256 characters each, without leading spaces.
+
+The report flags unresolved pages in `multiplePages` and returns `ok: false`. This includes two matching symbols on the same page, unknown extras, or eight or more decoded symbols. Without an order, multiple symbols always need review. Some scans combine identical Code 128 symbols into one bounding box. A blank band of 2 mm or more across those bars triggers a review. Visually check damaged or faint labels because a scan can miss symbols. The report omits all decoded values.
 
 ## Limits and privacy
 
@@ -83,6 +97,6 @@ The server exposes no network listener. A connected client can request processin
 
 ## Reproduce the check
 
-`npm test` covers quantities, sparse sheets, upper and lower crops, input restrictions and the CLI. `npm run test:500` starts an actual stdio client, creates and reads 500 synthetic labels, then repeats with a blank on page 18 and a duplicate on page 204. Two expected values should be missing.
+`npm test` covers tracking and routing labels, quantities, sparse sheets, upper and lower crops, input restrictions and the CLI. `npm run test:500` starts an actual stdio client, creates and reads 500 synthetic labels, then repeats with a blank on page 18 and a duplicate on page 204. Two expected values should be missing.
 
 MIT license. See [LICENSE](LICENSE).

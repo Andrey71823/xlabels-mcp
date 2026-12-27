@@ -1,6 +1,6 @@
 {
   "name": "xlabels-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local Code 128 PDF and ZPL generation, thermal label cropping and PDF verification over MCP or a JSON CLI.",
   "type": "module",
   "license": "MIT",

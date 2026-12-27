@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import { run, workspace } from "./lib/run.mjs";
 import { spawnSync } from "node:child_process";
 
@@ -22,6 +22,112 @@ const check = (file, expected) => call("verify_label_pdf", { file, expected });
 const ordered = (file, expected) =>
   call("verify_label_pdf", { file, expected, ordered: true });
 const labels = [{ code: "0042", qty: 2 }, { code: "0024" }];
+
+const track = "1Z999AA10123456784";
+const otherTrack = "1Z999AA10123456785";
+const route = "42010001";
+async function shippingFile(pages, size = [288, 432]) {
+  const pdf = await PDFDocument.create();
+  const codes = [...new Set(pages.flat())];
+  const src = await call("generate_labels_pdf", {
+    labels: codes.map((code) => ({ code })),
+    widthMm: 89,
+    heightMm: 35,
+  });
+  const embedded = await pdf.embedPdf(load(src.file), codes.map((_, i) => i));
+  for (const row of pages) {
+    const page = pdf.addPage(size);
+    for (const [index, code] of row.entries())
+      page.drawPage(embedded[codes.indexOf(code)], { x: 14, y: 18 + index * 123 });
+  }
+  const file = "shipping.pdf";
+  writeFileSync(join(root, file), await pdf.save());
+  return file;
+}
+
+test("thermal tracking and routing pair counts one label in either scan order", async () => {
+  const expected = [{ code: track }, { code: otherTrack }];
+  for (const [size, dpi] of [
+    [[288, 432], 203],
+    [[283.46, 425.2], 300],
+  ]) {
+    const file = await shippingFile([[route, track], [otherTrack, route]], size);
+    const args = { file, expected, dpi };
+    const matched = await call("verify_label_pdf", args);
+    assert.equal(matched.ok, true);
+    assert.equal(matched.readable, 2);
+    assert.equal(matched.missingCount, 0);
+    assert.deepEqual(matched.auxiliaryPages, [1, 2]);
+    assert.deepEqual(matched.multiplePages, []);
+    assert.doesNotMatch(JSON.stringify(matched), /1Z999|42010001/);
+    const swapped = await ordered(file, [...expected].reverse());
+    assert.equal(swapped.ok, false);
+    assert.equal(swapped.missingCount, 0);
+    assert.deepEqual(swapped.wrongOrderPages, [1, 2]);
+    const strict = await call("verify_label_pdf", { ...args, auxiliaryCodes: [] });
+    assert.equal(strict.ok, false);
+    assert.deepEqual(strict.multiplePages, [1, 2]);
+    assert.deepEqual((await check(file)).multiplePages, [1, 2]);
+  }
+});
+
+test("route cannot hide a duplicate shipment or a missing page", async () => {
+  const file = await shippingFile([[route, track], [], [track, route]]);
+  const result = await ordered(file, [{ code: track }, { code: otherTrack }]);
+  assert.equal(result.ok, false);
+  assert.equal(result.readable, 2);
+  assert.equal(result.missingCount, 1);
+  assert.deepEqual(result.unreadablePages, [2]);
+  assert.deepEqual(result.unexpectedPages, [3]);
+  assert.deepEqual(result.auxiliaryPages, [1, 3]);
+  assert.deepEqual(result.wrongOrderPages, []);
+});
+
+test("two manifest codes, a duplicate, a foreign extra or a full sheet still need review", async () => {
+  const file = await shippingFile([
+    [track, otherTrack],
+    [track, track],
+    [track, "0042"],
+    [track, route, "0042"],
+    [otherTrack, route],
+  ]);
+  const expected = [{ code: track, qty: 4 }, { code: otherTrack }];
+  const result = await ordered(file, expected);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.multiplePages, [1, 2, 3, 4]);
+  assert.equal(result.missingCount, 4);
+  assert.deepEqual(result.auxiliaryPages, [5]);
+  assert.deepEqual(result.wrongOrderPages, []);
+  const sheet = await shippingFile([[track, route]], [595, 842]);
+  assert.deepEqual((await check(sheet, [{ code: track }])).multiplePages, [1]);
+});
+
+test("a postal code cannot mask two aligned copies of a tracking barcode", async () => {
+  const file = await shippingFile([[track, track, route], [track, route]]);
+  const pdf = await PDFDocument.load(load(file));
+  for (const page of pdf.getPages()) page.setRotation(degrees(90));
+  writeFileSync(join(root, file), await pdf.save());
+  const result = await ordered(file, [{ code: track, qty: 2 }]);
+  assert.equal(result.ok, false);
+  assert.equal(result.missingCount, 1);
+  assert.deepEqual(result.multiplePages, [1]);
+  assert.deepEqual(result.auxiliaryPages, [2]);
+});
+
+test("explicit auxiliary codes match exactly and never override a manifest entry", async () => {
+  const file = await shippingFile([["0042", "0024"], ["0024", "0042", "BIN-01"]]);
+  const args = { file, expected: [{ code: "0042", qty: 2 }], ordered: true };
+  const verify = (auxiliaryCodes) => call("verify_label_pdf", { ...args, auxiliaryCodes });
+  const good = await verify(["0024", "BIN-01"]);
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.auxiliaryPages, [1, 2]);
+  assert.doesNotMatch(JSON.stringify(good), /0042|0024|BIN-01/);
+  assert.deepEqual((await verify(["24", "BIN-01"])).multiplePages, [1, 2]);
+  assert.deepEqual((await verify(["0024"])).multiplePages, [2]);
+  await assert.rejects(verify(["0042"]));
+  await assert.rejects(call("verify_label_pdf", { file, auxiliaryCodes: ["0024"] }));
+  await assert.rejects(verify([""]));
+});
 
 test("exact codes, duplicates, order independence and no scanned payload in a result", async () => {
   const result = await call("generate_labels_pdf", { labels });
