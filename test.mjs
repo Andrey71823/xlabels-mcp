@@ -10,9 +10,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { PDFDocument, degrees } from "pdf-lib";
+import { PDFDocument, PDFName, degrees } from "pdf-lib";
 import { run, workspace } from "./lib/run.mjs";
 import { spawnSync } from "node:child_process";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import pkg from "./package.json" with { type: "json" };
 
 const root = workspace(mkdtempSync(join(tmpdir(), "xl-tests-")));
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -22,6 +25,26 @@ const check = (file, expected) => call("verify_label_pdf", { file, expected });
 const ordered = (file, expected) =>
   call("verify_label_pdf", { file, expected, ordered: true });
 const labels = [{ code: "0042", qty: 2 }, { code: "0024" }];
+
+test("stdio identifies the installed release and lists exactly the four public tools", async () => {
+  const client = new Client({ name: "release-check", version: "1.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["bin/mcp.mjs", "--dir", root],
+    cwd: import.meta.dirname,
+  });
+  try {
+    await client.connect(transport);
+    assert.equal(client.getServerVersion()?.name, pkg.name);
+    assert.equal(client.getServerVersion()?.version, pkg.version);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(t => t.name).sort(), [
+      "crop_label_pdf", "generate_labels_pdf", "generate_thermal_zpl", "verify_label_pdf",
+    ]);
+  } finally {
+    await client.close();
+  }
+});
 
 const track = "1Z999AA10123456784";
 const otherTrack = "1Z999AA10123456785";
@@ -263,6 +286,32 @@ test("upper and lower halves contain only the intended visible codes", async () 
     });
     assert((await check(part.file, [list[index]])).ok);
   }
+  // A landscape top-half A4 shipping label auto-rotates 90° to fill a portrait 4x6 roll and accepts "(1).pdf" names.
+  const wideSrc = await call("generate_labels_pdf", {
+    labels: [{ code: "SHIP-90-01" }],
+    widthMm: 140,
+    heightMm: 90,
+  });
+  const wideDoc = await PDFDocument.create();
+  const wideSheet = wideDoc.addPage([595, 842]);
+  const [wideLabel] = await wideDoc.embedPdf(load(wideSrc.file), [0]);
+  wideSheet.drawPage(wideLabel, { x: 99, y: 500 });
+  writeFileSync(join(root, "shipping (1).pdf"), await wideDoc.save());
+  const rotated = await call("crop_label_pdf", {
+    file: "shipping (1).pdf",
+    mode: "top",
+    target: "4x6",
+  });
+  assert((await check(rotated.file, [{ code: "SHIP-90-01" }])).ok);
+  const rotatedPdf = await PDFDocument.load(load(rotated.file));
+  const { width: rw, height: rh } = rotatedPdf.getPage(0).getSize();
+  assert(Math.abs(rw - 288) < 1 && Math.abs(rh - 432) < 1);
+  // Confirm the embedded bitmap is portrait (rotated from landscape 210x148 mm) so barcode bars fill the roll height.
+  const xObjs = [...rotatedPdf.context.enumerateIndirectObjects()]
+    .map(([, obj]) => obj)
+    .filter((obj) => obj?.dict?.get?.(PDFName.of("Subtype"))?.toString() === "/Image");
+  assert.equal(xObjs.length, 1);
+  assert(xObjs[0].dict.get(PDFName.of("Height")).asNumber() > xObjs[0].dict.get(PDFName.of("Width")).asNumber());
 });
 test("no input values in errors, no writes for invalid arguments, no path traversal or hard links", async () => {
   writeFileSync(join(root, "bad.pdf"), "unrelated file");

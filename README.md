@@ -27,7 +27,7 @@ The `verify_label_pdf` report lists `wrongOrderPages: [18, 204]` and returns `ok
 Use Node.js 22.18 or newer and a dedicated local folder. Install from the tagged source.
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
+git clone --branch v0.2.2 --depth 1 https://github.com/Andrey71823/xlabels-mcp.git
 cd xlabels-mcp
 npm ci --ignore-scripts
 mkdir jobs
@@ -71,6 +71,7 @@ Use the same JSON inputs with the CLI and MCP.
 | verify_label_pdf | `{"file":"labels.pdf","expected":[{"code":"0042","qty":2},{"code":"0024"}]}` |
 
 - Generate one label per page or ZPL II format. Defaults are 58 × 40 mm and 203 dpi. Use 203 or 300 dpi. Codes start with an ASCII letter or digit and may include spaces and `_./+-`. Maximum length is 48 characters, subject to print width. ZPL output stays in a file. Test your printer before a batch.
+- In v0.2.2, landscape crops rotate 90° when that improves the fit on the target roll by more than 5%. The source target keeps its original orientation. File names can include parentheses, for example `shipping (1).pdf`.
 - Crop modes are `auto`, `full`, `top`, `bottom`, `5160` (US Letter 30-up), `a4-40`, `a4-24` and `a4-21`. Targets are `source`, `4x6`, `100x150`, `2.25x1.25` and `58x40`. Grid slots count from 1, left to right, across all sheets. `startCell` sets the first eligible slot. `limit` counts selected labels. Inspect the returned `selected` list and preview the output, especially for faint scans or unusual layouts. Set `skipBlank` to false for manual selection. Crops use 300 dpi raster pixels and omit annotations. Review anything sensitive before sharing.
 - Verify checks one label per page. Without `expected`, a readable duplicate can pass. By default, the first copies consume expected quantities in any order. Extra occurrences appear in `unexpectedPages`. A successful digital scan cannot certify a printed label.
 - With `ordered: true`, supply `expected` in print order. Quantities expand in place, so two copies of 0042 followed by one of 0024 means pages 1 and 2 should both contain 0042. The new `wrongOrderPages` field identifies readable mismatches within the expected sequence. Unreadable pages, multiple codes and extra pages have their own fields. A page can be both unexpected and out of position. Leave the option off if the printer intentionally sorts the job differently.

@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { run, workspace, explain } from "../lib/run.mjs";
 import { tools } from "../lib/tools.mjs";
+import pkg from "../package.json" with { type: "json" };
 
 const [flag, dir, ...more] = process.argv.slice(2);
 let root;
@@ -13,7 +14,7 @@ try {
   console.error("Usage: xlabels-mcp --dir EXISTING_DEDICATED_LOCAL_FOLDER");
   process.exit(flag === "--help" ? 0 : 1);
 }
-const server = new McpServer({ name: "xlabels-mcp", version: "0.2.1" });
+const server = new McpServer({ name: pkg.name, version: pkg.version });
 let busy = false;
 const reply = (text, isError = false) => ({
   content: [{ type: "text", text }],
