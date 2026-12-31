@@ -16,8 +16,9 @@ import { spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import pkg from "./package.json" with { type: "json" };
+import registry from "./server.json" with { type: "json" };
 
-const root = workspace(mkdtempSync(join(tmpdir(), "xl-tests-")));
+const root = workspace(mkdtempSync(join(tmpdir(), "xl tests-")));
 test.after(() => rmSync(root, { recursive: true, force: true }));
 const call = (name, args) => run(root, name, args);
 const load = (file) => readFileSync(join(root, file));
@@ -26,11 +27,50 @@ const ordered = (file, expected) =>
   call("verify_label_pdf", { file, expected, ordered: true });
 const labels = [{ code: "0042", qty: 2 }, { code: "0024" }];
 
+test("registry, npm, lock file and entry points identify one local release", () => {
+  const lock = JSON.parse(readFileSync(new URL("./package-lock.json", import.meta.url), "utf8"));
+  assert.equal(pkg.mcpName, "io.github.Andrey71823/xlabels-mcp");
+  assert.equal(registry.name, pkg.mcpName);
+  assert.equal(registry.version, pkg.version);
+  assert.equal(registry.repository.url, "https://github.com/Andrey71823/xlabels-mcp");
+  assert.equal(pkg.repository.url, `git+${registry.repository.url}.git`);
+  assert.ok(registry.description.length > 0 && registry.description.length <= 100);
+  assert.equal(registry.remotes, undefined);
+  assert.equal(registry.packages.length, 1);
+  const [entry] = registry.packages;
+  assert.equal(entry.registryType, "npm");
+  assert.equal(entry.identifier, pkg.name);
+  assert.equal(entry.version, pkg.version);
+  assert.equal(entry.runtimeHint, "npx");
+  assert.deepEqual(entry.transport, { type: "stdio" });
+  const [flag, input] = entry.packageArguments;
+  assert.equal(entry.packageArguments.length, 2);
+  assert.equal(flag.type, "positional");
+  assert.equal(flag.value, "--dir");
+  assert.equal(input.type, "positional");
+  assert.equal(input.isRequired, true);
+  assert.equal(input.valueHint, "jobs_directory");
+  assert.equal(input.value, undefined);
+  assert.equal(input.default, undefined);
+  for (const item of [lock, lock.packages[""]]) {
+    assert.equal(item.name, pkg.name);
+    assert.equal(item.version, pkg.version);
+  }
+  assert.deepEqual(pkg.bin, { "xlabels-mcp": "bin/mcp.mjs", "xlabels-cli": "bin/cli.mjs" });
+  assert.deepEqual(lock.packages[""].bin, pkg.bin);
+  assert.deepEqual([...pkg.files].sort(), [
+    "LICENSE", "README.md", "bin/cli.mjs", "bin/mcp.mjs", "example.json",
+    "lib/detect.mjs", "lib/generate.mjs", "lib/pdf.mjs", "lib/run.mjs", "lib/tools.mjs", "order-check.png",
+  ]);
+  for (const path of pkg.files)
+    assert.ok(readFileSync(new URL(path, import.meta.url)).length > 0, path);
+});
+
 test("stdio identifies the installed release and lists exactly the four public tools", async () => {
   const client = new Client({ name: "release-check", version: "1.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ["bin/mcp.mjs", "--dir", root],
+    args: [pkg.bin[pkg.name], ...registry.packages[0].packageArguments.map(arg => arg.value ?? root)],
     cwd: import.meta.dirname,
   });
   try {
@@ -349,7 +389,8 @@ test("no input values in errors, no writes for invalid arguments, no path traver
 });
 test("CLI accepts JSON over stdin and rejects unknown commands", () => {
   const cli = (cmd, args) =>
-    spawnSync(process.execPath, ["bin/cli.mjs", cmd, "--dir", root], {
+    spawnSync(process.execPath, [pkg.bin["xlabels-cli"], cmd, "--dir", root], {
+      cwd: import.meta.dirname,
       input: JSON.stringify(args),
       encoding: "utf8",
     });

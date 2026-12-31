@@ -1,9 +1,11 @@
 {
   "name": "xlabels-mcp",
+  "mcpName": "io.github.Andrey71823/xlabels-mcp",
   "version": "0.2.2",
   "description": "Local Code 128 PDF and ZPL generation, thermal label cropping and PDF verification over MCP or a JSON CLI.",
   "type": "module",
   "license": "MIT",
+  "keywords": ["mcp", "barcode", "labels", "pdf", "zpl", "code128", "fnsku"],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Andrey71823/xlabels-mcp.git"
@@ -14,8 +16,13 @@
     "xlabels-cli": "bin/cli.mjs"
   },
   "files": [
-    "bin",
-    "lib",
+    "bin/cli.mjs",
+    "bin/mcp.mjs",
+    "lib/detect.mjs",
+    "lib/generate.mjs",
+    "lib/pdf.mjs",
+    "lib/run.mjs",
+    "lib/tools.mjs",
     "README.md",
     "order-check.png",
     "LICENSE",

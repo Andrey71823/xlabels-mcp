@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Andrey71823/xlabels-mcp",
+  "title": "XLabels",
+  "description": "Generate Code 128 PDF and ZPL labels, crop sheets and verify PDF barcodes against an order locally.",
+  "repository": {
+    "url": "https://github.com/Andrey71823/xlabels-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://xlabels.app/",
+  "version": "0.2.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "xlabels-mcp",
+      "version": "0.2.2",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "--dir", "isRequired": true },
+        {
+          "type": "positional",
+          "valueHint": "jobs_directory",
+          "description": "Absolute path to an existing local directory dedicated to XLabels jobs.",
+          "format": "string",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}

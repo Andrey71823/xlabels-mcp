@@ -8,7 +8,7 @@ I made a 500-page test PDF and swapped pages 18 and 204. Every barcode scanned. 
 
 ![The two pages from the test PDF. Page 18 has WH-0204 and page 204 has WH-0018.](order-check.png)
 
-Set `ordered` to `true` when the PDF must follow a packing list. Run `npm run test:500` after installation to reproduce the swap locally with synthetic labels.
+Set `ordered` to `true` when the PDF must follow a packing list. Run `npm run test:500` in a Git checkout after installing dependencies to reproduce the swap locally with synthetic labels.
 
 ```json
 {
@@ -40,7 +40,26 @@ In PowerShell replace the last line with `Get-Content -Raw example.json | node b
 echo '{"file":"YOUR-FILE.pdf","expected":{"first":"SN-0098","count":5}}' | node bin/cli.mjs verify_label_pdf --dir jobs
 ```
 
-CLI exit status is 0 for success, 2 when the report needs review, and 1 for an error. The installed executables are `xlabels-cli` and `xlabels-mcp`.
+CLI exit status is 0 for success, 2 when the report needs review, and 1 for an error.
+
+## Choose the right command
+
+The [tagged source](https://github.com/Andrey71823/xlabels-mcp/tree/v0.2.2) works independently of registry listings. To try both commands from a separate project, start in the checkout after `npm ci`. The local link uses the dependencies already installed there.
+
+```sh
+mkdir ../xlabels-client
+cd ../xlabels-client
+npm init -y
+npm install --offline --ignore-scripts --install-links=false ../xlabels-mcp
+mkdir "Label jobs"
+npx --offline xlabels-cli --help
+npx --offline xlabels-mcp --help
+```
+
+- `xlabels-cli` accepts a tool name, `--dir`, and the folder path. Pipe one JSON object to standard input.
+- `xlabels-mcp` starts the MCP server. It waits for a client on standard input. Starting it without `--dir` prints usage instructions.
+
+For example, from the client directory in a POSIX shell, run `npx --offline xlabels-cli generate_labels_pdf --dir "Label jobs" < ../xlabels-mcp/example.json`. In PowerShell use `Get-Content -Raw ../xlabels-mcp/example.json | npx --offline xlabels-cli generate_labels_pdf --dir "Label jobs"`.
 
 ## Connect an MCP client
 
@@ -58,6 +77,8 @@ Use a client that can launch a local stdio process. Replace both paths below wit
 ```
 
 Try asking your client to create two copies of 0042 and one of 0024 as Code 128, then verify the PDF against those quantities. Keep codes as strings. One job runs at a time.
+
+The registry manifest uses the name `io.github.Andrey71823/xlabels-mcp`. Once the matching npm version is available, a client can launch `npx` with `["-y", "xlabels-mcp@0.2.2", "--dir", "/path/to/Label jobs"]`. Keep the directory in one argument. For the CLI, explicitly select the other executable with `npx --package=xlabels-mcp@0.2.2 xlabels-cli --help`. Check the package name, version and GitHub repository before installing.
 
 ## Four tools
 
